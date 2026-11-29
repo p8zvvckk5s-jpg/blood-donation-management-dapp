@@ -1,0 +1,90 @@
+{
+  "contract": "0x64D765c88fB6b7201f6026B60a4AEEAD00Bd98a2",
+  "network": "Sepolia",
+  "testedAt": "2026-11-27T04:33:29.067Z",
+  "mode": "lean：单记录主流程真交易 + P05/P03/P06/P07 staticCall",
+  "passed": 15,
+  "failed": 0,
+  "items": [
+    {
+      "name": "setRole 0x1D6b1Aa5 -> 1",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "setRole 0x01ba8da5 -> 2",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "setRole 0x39000389 -> 3",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "createDonation 绑定 lab/receiver/feeWei",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "approveService",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "检测未完成就付款被拒 (P05)",
+      "ok": true,
+      "detail": "test not completed"
+    },
+    {
+      "name": "sendToLab -> InLab",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "recordTest -> Tested",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "非指定医院付款被拒 (P03)",
+      "ok": true,
+      "detail": "not receiver"
+    },
+    {
+      "name": "金额不足被拒 (P06)",
+      "ok": true,
+      "detail": "wrong amount"
+    },
+    {
+      "name": "未付款也能 transferUnit (P09)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "confirmReceipt",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "markTransfused -> Transfused",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "已使用后补付成功，lab 收到 0.001 ETH (P10/P01)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "重复付款被拒 (P07)",
+      "ok": true,
+      "detail": "fee already paid"
+    }
+  ],
+  "notes": [
+    "临时账户私钥未落盘，测试后即丢弃",
+    "显式 gasLimit 绕开 estimateGas 偶发怪毛病（raw estimate 正常）",
+    "P02 不合格分支同版逻辑已在本地 EVM 实测（test_v3_behavior.py 38/38），链上预算有限未重复"
+  ]
+}

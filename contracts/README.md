@@ -1,5 +1,3 @@
-# Smart Contract Module
+# Contract v3
 
-Owner: Long Yuan
-
-Add `BloodDonation.sol`, the state-machine definition, role permissions, events, error handling, and contract tests here.
+BloodDonation.sol is the lead-delivered v3 source. The active interface uses build/BloodDonation.abi.json. See ../README.md and ../test/README.md for current verification.

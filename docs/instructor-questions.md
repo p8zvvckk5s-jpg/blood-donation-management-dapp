@@ -1,30 +1,7 @@
-# Session 7 Instructor Questions
+# Professor confirmations and next review
 
-Owner: Hua Yujing
+Ethereum Sepolia is accepted. Additional cloud deployment is extra credit. Hospital-approved lab testing and receiver-to-lab simulated service payment are accepted. Payment and sample movement are tracked separately.
 
-## Questions
+Team simplifications: payer=designated receiver, 0.001 test ETH demo fee, no reassignment or third-party payment. These are team choices.
 
-1. Does the final project require Ethereum plus one cloud blockchain platform or Ethereum plus two cloud blockchain platforms?
-
-   Instructor response:
-
-2. May the team deploy the educational prototype to Sepolia instead of Ethereum Mainnet?
-
-   Instructor response:
-
-3. Is a service-payment function mandatory for the blood donation topic, or may it remain a second-phase feature?
-
-   Instructor response:
-
-4. Does the instructor expect a live cloud deployment during Session 7, or only the proposal, architecture, implementation plan, and preliminary code structure?
-
-   Instructor response:
-
-## Decisions After the Meeting
-
-- Confirmed deployment platforms:
-- Confirmed Ethereum network:
-- Confirmed payment scope:
-- Required changes to the MVP:
-- Owner of each follow-up action:
-- Follow-up deadline:
+Session 8: detailed business/technical design and contract patterns. Session 9: implementation review and rehearsal. Final presentation: January 6.

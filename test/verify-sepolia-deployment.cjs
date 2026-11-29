@@ -1,0 +1,25 @@
+const fs=require('fs'),path=require('path'),crypto=require('crypto');
+const root=process.argv[2];
+const address='0x64D765c88fB6b7201f6026B60a4AEEAD00Bd98a2';
+const tx='0xaf5d666b209ca56c0da254a62fb8d80ad768e3a2b1a4201e7cd0b52f361dbf49';
+const requests=[['eth_chainId',[]],['eth_getTransactionReceipt',[tx]],['eth_getTransactionByHash',[tx]],['eth_getCode',[address,'latest']]];
+(async()=>{
+ const url='https://ethereum-sepolia-rpc.publicnode.com';
+ const r=await fetch(url,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(requests.map(([method,params],i)=>({jsonrpc:'2.0',id:i+1,method,params}))),signal:AbortSignal.timeout(30000)});
+ if(!r.ok)throw new Error('HTTP '+r.status);const values=await r.json();if(!Array.isArray(values))throw new Error(JSON.stringify(values));
+ const results=requests.map((_,i)=>values.find(x=>x.id===i+1));for(const v of results)if(v?.error||!v)throw new Error(JSON.stringify(v));
+ let [chain,receipt,transaction,code]=results.map(x=>x.result);
+ let receiptRpc=url;
+ const supplied=fs.readFileSync(path.join(root,'build/BloodDonation_v3.bytecode.txt'),'utf8').trim().replace(/^0x/,'').toLowerCase();
+ const evidence={checkedAt:new Date().toISOString(),mode:'Read-only public RPC, no transaction sent',rpc:url,receiptRpc,chainId:parseInt(chain,16),address,transactionHash:tx,receiptStatus:receipt?.status,contractAddressMatches:receipt?.contractAddress?.toLowerCase()===address.toLowerCase(),blockNumber:parseInt(receipt?.blockNumber,16),creationBytecodeMatches:transaction?.input?.replace(/^0x/,'').toLowerCase()===supplied,runtimeCodePresent:code!=='0x',runtimeByteLength:(code.length-2)/2,runtimeSha256:crypto.createHash('sha256').update(Buffer.from(code.slice(2),'hex')).digest('hex'),receipt};
+ const {ethers}=require(process.env.SESSION8_DEPS?path.join(process.env.SESSION8_DEPS,'ethers'):'ethers');
+ evidence.receiptContractAddressMatches=receipt?evidence.contractAddressMatches:null;delete evidence.contractAddressMatches;
+ evidence.creationAddressDerived=ethers.getCreateAddress({from:transaction.from,nonce:transaction.nonce});
+ evidence.creationAddressMatches=evidence.creationAddressDerived.toLowerCase()===address.toLowerCase();
+ evidence.transactionBlockNumber=transaction.blockNumber?parseInt(transaction.blockNumber,16):null;
+ const local=JSON.parse(fs.readFileSync(path.join(root,'test/results/local-v3-regression.json'),'utf8'));
+ evidence.runtimeMatchesLocallyTestedBytecode=evidence.runtimeSha256===local.deployedRuntimeSha256;
+ evidence.receiptAvailability=receipt?'returned':'not returned by tested public RPCs; no receipt-status claim';
+ if(evidence.chainId!==11155111||!evidence.creationAddressMatches||!evidence.creationBytecodeMatches||!evidence.runtimeCodePresent||!evidence.runtimeMatchesLocallyTestedBytecode)throw new Error('Deployment check failed: '+JSON.stringify(evidence));
+ fs.writeFileSync(path.join(root,'test/results/sepolia-deployment-verification.json'),JSON.stringify(evidence,null,2)+'\n');console.log(JSON.stringify({...evidence,receipt:undefined}));
+})().catch(e=>{console.error(e.message);process.exitCode=1;});

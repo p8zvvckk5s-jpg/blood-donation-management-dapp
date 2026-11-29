@@ -1,0 +1,285 @@
+{
+  "schema": 1,
+  "suite": "Independent v3 local bytecode regression",
+  "environment": "In-process Ganache, Shanghai hardfork, no public-network writes",
+  "startedAt": "2026-11-29T15:06:57.471Z",
+  "sourceSha256": "cbb9576c0f2693383c5c18c5611692369442c8aedb9982262608baf8f466295f",
+  "creationBytecodeKeccak256": "0xe6410a590cf1186330d11eeb4386ff67427666109b1d0bd45e5b4cd0eca36d98",
+  "artifactCompiler": "Supplied artifact reported as solc 0.8.20; main contract bytecode is not recompiled by this suite",
+  "fixtureCompiler": "0.8.30+commit.73712a01.Emscripten.clang",
+  "checks": [
+    {
+      "name": "Creation binds institutions and immutable fee",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "Getter ABI contains exactly 15 tuple fields",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "Unknown record rejected",
+      "passed": true,
+      "detail": {
+        "expectedRevert": "no such donation"
+      }
+    },
+    {
+      "name": "Unregistered caller cannot create",
+      "passed": true,
+      "detail": {
+        "expectedRevert": "not hospital"
+      }
+    },
+    {
+      "name": "Duplicate business sample id rejected",
+      "passed": true,
+      "detail": {
+        "expectedRevert": "donation id already used"
+      }
+    },
+    {
+      "name": "Zero business sample id rejected",
+      "passed": true,
+      "detail": {
+        "expectedRevert": "donation id required"
+      }
+    },
+    {
+      "name": "Zero record hash rejected",
+      "passed": true,
+      "detail": {
+        "expectedRevert": "record hash required"
+      }
+    },
+    {
+      "name": "Unregistered lab rejected",
+      "passed": true,
+      "detail": {
+        "expectedRevert": "lab not registered"
+      }
+    },
+    {
+      "name": "Unregistered receiver rejected",
+      "passed": true,
+      "detail": {
+        "expectedRevert": "receiver not registered"
+      }
+    },
+    {
+      "name": "Zero fee rejected",
+      "passed": true,
+      "detail": {
+        "expectedRevert": "fee required"
+      }
+    },
+    {
+      "name": "Same-role wrong hospital cannot send another record",
+      "passed": true,
+      "detail": {
+        "expectedRevert": "not your donation"
+      }
+    },
+    {
+      "name": "Same-role wrong receiver cannot approve",
+      "passed": true,
+      "detail": {
+        "expectedRevert": "not your case"
+      }
+    },
+    {
+      "name": "Testing before dispatch rejected",
+      "passed": true,
+      "detail": {
+        "expectedRevert": "bad state"
+      }
+    },
+    {
+      "name": "Testing before service approval rejected",
+      "passed": true,
+      "detail": {
+        "expectedRevert": "service not approved"
+      }
+    },
+    {
+      "name": "Approval allowed after dispatch but before testing",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "Duplicate approval rejected",
+      "passed": true,
+      "detail": {
+        "expectedRevert": "already approved"
+      }
+    },
+    {
+      "name": "Same-role wrong laboratory cannot submit a result",
+      "passed": true,
+      "detail": {
+        "expectedRevert": "not your lab task"
+      }
+    },
+    {
+      "name": "Zero result commitment rejected",
+      "passed": true,
+      "detail": {
+        "expectedRevert": "result hash required"
+      }
+    },
+    {
+      "name": "Payment before completed test rejected",
+      "passed": true,
+      "detail": {
+        "expectedRevert": "test not completed"
+      }
+    },
+    {
+      "name": "Same-role wrong receiver payment hits record-assignment guard",
+      "passed": true,
+      "detail": {
+        "callerRole": "ReceiverHospital",
+        "expectedRevert": "not your case",
+        "paidUnchanged": true,
+        "labBalanceUnchanged": true
+      }
+    },
+    {
+      "name": "Underpayment rejected",
+      "passed": true,
+      "detail": {
+        "expectedRevert": "wrong amount"
+      }
+    },
+    {
+      "name": "Overpayment rejected",
+      "passed": true,
+      "detail": {
+        "expectedRevert": "wrong amount"
+      }
+    },
+    {
+      "name": "Unpaid qualified sample can transfer to fixed receiver",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "Same-role wrong receiver cannot confirm receipt",
+      "passed": true,
+      "detail": {
+        "expectedRevert": "not your case"
+      }
+    },
+    {
+      "name": "Use before receipt rejected",
+      "passed": true,
+      "detail": {
+        "expectedRevert": "receipt not confirmed"
+      }
+    },
+    {
+      "name": "Receipt sets flag without advancing sample enum",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "Duplicate receipt rejected",
+      "passed": true,
+      "detail": {
+        "expectedRevert": "receipt already confirmed"
+      }
+    },
+    {
+      "name": "Zero patient reference rejected",
+      "passed": true,
+      "detail": {
+        "expectedRevert": "patient ref required"
+      }
+    },
+    {
+      "name": "Use stores a salted synthetic reference",
+      "passed": true,
+      "detail": {
+        "commitmentScheme": "keccak256(abi.encode(bytes32 randomSalt,string syntheticAlias))",
+        "containsRealIdentity": false
+      }
+    },
+    {
+      "name": "Late payment after use settles exact fee once",
+      "passed": true,
+      "detail": {
+        "feeWei": "1000000000000000",
+        "txHash": "0x79d55d659060fff0179d34c1f5061044d669833a0294395ce723b199f5073be4",
+        "network": "local"
+      }
+    },
+    {
+      "name": "Duplicate payment rejected with no double settlement",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "Duplicate use rejected",
+      "passed": true,
+      "detail": {
+        "expectedRevert": "bad state"
+      }
+    },
+    {
+      "name": "Failed test blocks normal transfer",
+      "passed": true,
+      "detail": {
+        "expectedRevert": "unit not qualified"
+      }
+    },
+    {
+      "name": "Failed test remains payable without changing sample status",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "Only owner can manage institution roles",
+      "passed": true,
+      "detail": {
+        "expectedRevert": "not owner"
+      }
+    },
+    {
+      "name": "Role-filtered ids do not replace publicly readable records",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "Per-record fee snapshot prevents using a different record fee",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "Failed external payment transaction rolls back paid, balances and events",
+      "passed": true,
+      "detail": {
+        "txHash": "0x194dc0b9999401a8ac560084c7957c0b46d35a275d38366ca2c75b0c48f1f09a",
+        "status": 0,
+        "logs": 0,
+        "paid": false,
+        "network": "local"
+      }
+    },
+    {
+      "name": "Retry after receiver accepts funds succeeds",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "Assigned hospital role revocation prevents later workflow actions",
+      "passed": true,
+      "detail": null
+    }
+  ],
+  "deployedRuntimeSha256": "e666782fb17268a8ebed7e5c8306980a64df78498e8cf2958e4d796d92b15481",
+  "finishedAt": "2026-11-29T15:07:01.686Z",
+  "passed": 40,
+  "failed": 0,
+  "total": 40
+}

@@ -1,0 +1,21 @@
+{
+  "checkedAt": "2026-11-29T15:08:45.713Z",
+  "mode": "Read-only public RPC, no transaction sent",
+  "rpc": "https://ethereum-sepolia-rpc.publicnode.com",
+  "receiptRpc": "https://ethereum-sepolia-rpc.publicnode.com",
+  "chainId": 11155111,
+  "address": "0x64D765c88fB6b7201f6026B60a4AEEAD00Bd98a2",
+  "transactionHash": "0xaf5d666b209ca56c0da254a62fb8d80ad768e3a2b1a4201e7cd0b52f361dbf49",
+  "blockNumber": null,
+  "creationBytecodeMatches": true,
+  "runtimeCodePresent": true,
+  "runtimeByteLength": 8140,
+  "runtimeSha256": "e666782fb17268a8ebed7e5c8306980a64df78498e8cf2958e4d796d92b15481",
+  "receipt": null,
+  "receiptContractAddressMatches": null,
+  "creationAddressDerived": "0x64D765c88fB6b7201f6026B60a4AEEAD00Bd98a2",
+  "creationAddressMatches": true,
+  "transactionBlockNumber": 12220629,
+  "runtimeMatchesLocallyTestedBytecode": true,
+  "receiptAvailability": "not returned by tested public RPCs; no receipt-status claim"
+}

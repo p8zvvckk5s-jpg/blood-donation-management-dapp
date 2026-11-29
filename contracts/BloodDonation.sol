@@ -3,161 +3,107 @@ pragma solidity ^0.8.20;
 
 /**
  * @title  BloodDonation
- * @notice Blood donation process management on Ethereum — Session 7 proposal framework.
+ * @notice Blood donation process management on Ethereum — Session 8 design (v3).
  *
- * State machine (forward-only, no skipping, no rollback):
+ * v3 changes vs the deployed Session 7 version:
+ *  - createDonation binds lab, receiver and a per-record fee snapshot up front
+ *    (no reassignment later; receiver is fixed at creation).
+ *  - approveService: the designated receiver explicitly accepts the lab and the
+ *    fee before any test result can be recorded.
+ *  - Payment: payer = record's receiver, payee = record's lab, fixed feeWei,
+ *    allowed only after the test is completed (regardless of qualified), exactly
+ *    once. Payment is independent of sample movement: transferred / received /
+ *    used records may still be paid (catch-up), but never twice.
+ *  - Role.Payer removed: payment authority derives from record ownership.
+ *  - Global setServiceFee / treasury removed.
  *
+ * Sample state machine (forward-only):
  *   Created --sendToLab--> InLab --recordTest--> Tested
  *           --transferUnit--> Transferred --markTransfused--> Transfused
+ * Payment dimension (independent): unapproved -> approved -> payable -> paid.
  *
- * Roles: four organization roles (DonationHospital, Laboratory, ReceiverHospital,
- * Payer) plus the contract owner. Roles are granted manually by the deployer
- * through `grantRole`. Each transition is restricted to the party that owns that
- * step, and to the specific record that party is already linked to — a registered
- * hospital cannot touch another hospital's donation.
- *
- * Privacy boundary — on chain we store only:
- *   numeric id, participant addresses, status, timestamps, hashes, anonymous patient ref.
- * Donor name, ID number, full lab report, patient identity stay off chain; the
- * hash is enough to prove the off-chain document was not altered.
+ * Privacy: on chain we store only ids, participant addresses, statuses,
+ * timestamps, hashes and an anonymous patient ref (a hash, never identity
+ * text). Donor/recipient identity and lab reports stay off chain.
  */
 contract BloodDonation {
-    // ------------------------------------------------------------------ types
+    // ---------------------------------------------------------- types
+    enum Status { Created, InLab, Tested, Transferred, Transfused }
+    enum Role   { None, DonationHospital, Laboratory, ReceiverHospital } // Payer removed
 
-    enum Status {
-        Created,      // 0 — donation registered by the collection hospital
-        InLab,        // 1 — sample handed to the laboratory
-        Tested,       // 2 — lab result recorded
-        Transferred,  // 3 — unit released to the receiving hospital
-        Transfused    // 4 — unit used on a patient
-    }
-
-    enum Role {
-        None,              // 0 — not registered
-        DonationHospital,  // 1 — collects the blood, creates the record
-        Laboratory,        // 2 — runs the screening tests
-        ReceiverHospital,  // 3 — stores the unit and transfuses it
-        Payer              // 4 — optional: pays the service fee
-    }
-
-    struct DonationRecord {
-        bytes32 donationId;   // business id from the paper / off-chain system
-        address hospital;     // collection hospital
-        address lab;          // laboratory handling this unit
-        address receiver;     // receiving hospital
-        bytes32 recordHash;   // hash of the off-chain donation form
-        bytes32 resultHash;   // hash of the off-chain test report
-        bytes32 patientRef;   // anonymous patient reference (no personal data)
-        bool qualified;       // screening result
-        bool receiptConfirmed;// set by confirmReceipt; required before markTransfused
-        Status status;
+    struct Donation {
+        bytes32 donationId;       // business sample id (unique)
+        bytes32 recordHash;       // off-chain record checksum
+        bytes32 resultHash;       // lab report checksum
+        bytes32 patientRef;       // anonymous patient ref (hash, not identity)
+        address hospital;         // collection hospital (creator)
+        address lab;              // assigned laboratory   (bound at creation)
+        address receiver;         // assigned receiver = payer (bound at creation)
+        uint256 feeWei;           // service fee snapshot (accepted terms)
+        bool    qualified;        // test result
+        bool    serviceApproved;  // receiver accepted lab + fee
+        bool    paid;             // fee settled exactly once
+        bool    receiptConfirmed; // receiver confirmed physical receipt
+        Status  status;
         uint256 createdAt;
         uint256 updatedAt;
     }
 
-    // ------------------------------------------------------------------ storage
-
+    // ---------------------------------------------------------- state
     address public owner;
-    address public treasury;      // receives the optional service fee
-    uint256 public serviceFee;
 
     mapping(address => Role) public roleOf;
-    mapping(uint256 => DonationRecord) private records;
-    uint256 public donationCount;  // auto-increment key, starts at 1
+    mapping(bytes32 => bool) private donationIdUsed;
+    mapping(uint256 => Donation) private donations;
+    uint256 public donationCount; // auto-increment, ids start at 1
 
-    // A business donation id may be used at most once — otherwise a paper record
-    // could be registered twice and the chain would hold two conflicting versions.
-    mapping(bytes32 => bool) public donationIdUsed;
-
-    // Optional payment: one payment per record, never two.
-    mapping(uint256 => bool) public feePaid;
-
-    // ------------------------------------------------------------------ events
-    // The frontend refreshes from these instead of polling the chain.
-
-    event DonationCreated(uint256 indexed id, address indexed hospital, bytes32 recordHash, uint256 ts);
+    // ---------------------------------------------------------- events
+    event DonationCreated(uint256 indexed id, address indexed hospital,
+                          address lab, address receiver, uint256 feeWei,
+                          bytes32 recordHash, uint256 ts);
+    event ServiceApproved(uint256 indexed id, address indexed receiver,
+                          uint256 feeWei, uint256 ts);
     event SentToLab(uint256 indexed id, address indexed lab, uint256 ts);
-    event TestRecorded(uint256 indexed id, bytes32 resultHash, bool qualified, uint256 ts);
-    event UnitTransferred(uint256 indexed id, address indexed receiver, uint256 ts);
+    event TestResultRecorded(uint256 indexed id, bytes32 resultHash,
+                             bool qualified, uint256 ts);
+    event SentToHospital(uint256 indexed id, address indexed receiver, uint256 ts);
     event ReceiptConfirmed(uint256 indexed id, address indexed receiver, uint256 ts);
-    event MarkedTransfused(uint256 indexed id, bytes32 patientRef, uint256 ts);
+    event Transfused(uint256 indexed id, bytes32 patientRef, uint256 ts);
     event ServiceFeePaid(uint256 indexed id, address indexed payer, uint256 amount);
     event RoleGranted(address indexed account, uint8 role);
-    event RoleRevoked(address indexed account);
-    event TreasuryChanged(address indexed newTreasury);
-    event ServiceFeeChanged(uint256 newFee);
 
-    // ------------------------------------------------------------------ guards
-
-    modifier onlyOwner() {
-        require(msg.sender == owner, "not owner");
-        _;
-    }
-
-    modifier onlyRole(Role r) {
-        require(roleOf[msg.sender] == r, "role not allowed");
-        _;
-    }
-
+    // ---------------------------------------------------------- modifiers
+    modifier onlyOwner()    { require(msg.sender == owner, "not owner"); _; }
+    modifier onlyHospital() { require(roleOf[msg.sender] == Role.DonationHospital, "not hospital"); _; }
+    modifier onlyLaboratory(){ require(roleOf[msg.sender] == Role.Laboratory, "not lab"); _; }
+    modifier onlyReceiver() { require(roleOf[msg.sender] == Role.ReceiverHospital, "not receiver"); _; }
     modifier validId(uint256 id) {
         require(id > 0 && id <= donationCount, "no such donation");
         _;
     }
-
-    /// Only the hospital that created this record may move it forward.
     modifier onlyOwningHospital(uint256 id) {
-        require(records[id].hospital == msg.sender, "not your donation");
+        require(donations[id].hospital == msg.sender, "not your donation");
         _;
     }
-
-    /// Only the lab this unit was assigned to may record its result.
     modifier onlyAssignedLab(uint256 id) {
-        require(records[id].lab == msg.sender, "not your lab task");
+        require(donations[id].lab == msg.sender, "not your lab task");
         _;
     }
-
-    /// Only the receiving hospital this unit was sent to may touch it.
     modifier onlyAssignedReceiver(uint256 id) {
-        require(records[id].receiver == msg.sender, "not your case");
+        require(donations[id].receiver == msg.sender, "not your case");
         _;
     }
 
-    // ------------------------------------------------------------------ setup
-
-    constructor(address _treasury, uint256 _serviceFee) {
-        require(_treasury != address(0), "treasury required");
+    // ---------------------------------------------------------- construction
+    constructor() {
         owner = msg.sender;
-        treasury = _treasury;
-        serviceFee = _serviceFee;
     }
 
-    // ------------------------------------------------------------------ admin
-
-    /// Deployer grants roles manually. Kept simple on purpose: at MVP stage the
-    /// number of institutions is small and known, so on-chain governance would
-    /// add complexity without adding trust.
-    function grantRole(address account, Role role) external onlyOwner {
+    // ---------------------------------------------------------- admin
+    function setRole(address account, Role role) external onlyOwner {
         require(account != address(0), "zero address");
         roleOf[account] = role;
         emit RoleGranted(account, uint8(role));
-    }
-
-    /// @notice Revokes a previously granted role. Emits RoleRevoked so the
-    ///         frontend can drop the account's permissions immediately.
-    function revokeRole(address account) external onlyOwner {
-        roleOf[account] = Role.None;
-        emit RoleRevoked(account);
-    }
-
-    function setServiceFee(uint256 fee) external onlyOwner {
-        serviceFee = fee;
-        emit ServiceFeeChanged(fee);
-    }
-
-    function setTreasury(address t) external onlyOwner {
-        require(t != address(0), "zero address");
-        treasury = t;
-        emit TreasuryChanged(t);
     }
 
     function transferOwnership(address to) external onlyOwner {
@@ -165,189 +111,177 @@ contract BloodDonation {
         owner = to;
     }
 
-    // ------------------------------------------------------------------ process
-
-    /// @notice Step 0. Collection hospital registers a new donation.
-    /// @dev    Only a hash goes on chain — the form itself stays off chain.
-    ///         A business donation id may be registered at most once.
-    function createDonation(bytes32 _donationId, bytes32 _recordHash)
-        external
-        onlyRole(Role.DonationHospital)
-        returns (uint256 id)
-    {
-        require(_recordHash != bytes32(0), "record hash required");
+    // ---------------------------------------------------------- create / approve
+    /// Create a record and bind lab, receiver and the fee snapshot in one step.
+    /// No reassignment is possible afterwards (BR02/BR06).
+    function createDonation(
+        bytes32 _donationId,
+        bytes32 _recordHash,
+        address _lab,
+        address _receiver,
+        uint256 _feeWei
+    ) external onlyHospital returns (uint256 id) {
         require(_donationId != bytes32(0), "donation id required");
         require(!donationIdUsed[_donationId], "donation id already used");
-        donationIdUsed[_donationId] = true;
+        require(_recordHash != bytes32(0), "record hash required");
+        require(_lab != address(0) && roleOf[_lab] == Role.Laboratory, "lab not registered");
+        require(_receiver != address(0) && roleOf[_receiver] == Role.ReceiverHospital, "receiver not registered");
+        require(_feeWei > 0, "fee required");
 
+        donationIdUsed[_donationId] = true;
         id = ++donationCount;
-        records[id] = DonationRecord({
+        donations[id] = Donation({
             donationId: _donationId,
-            hospital: msg.sender,
-            lab: address(0),
-            receiver: address(0),
             recordHash: _recordHash,
             resultHash: bytes32(0),
             patientRef: bytes32(0),
+            hospital: msg.sender,
+            lab: _lab,
+            receiver: _receiver,
+            feeWei: _feeWei,
             qualified: false,
+            serviceApproved: false,
+            paid: false,
             receiptConfirmed: false,
             status: Status.Created,
             createdAt: block.timestamp,
             updatedAt: block.timestamp
         });
-        emit DonationCreated(id, msg.sender, _recordHash, block.timestamp);
+        emit DonationCreated(id, msg.sender, _lab, _receiver, _feeWei, _recordHash, block.timestamp);
     }
 
-    /// @notice Step 1. Created -> InLab.
-    function sendToLab(uint256 id, address lab)
-        external
-        onlyRole(Role.DonationHospital)
-        validId(id)
-        onlyOwningHospital(id)
+    /// The designated receiver accepts this record's lab and fee.
+    /// Allowed at Created or InLab (physical dispatch may precede approval),
+    /// but never after the test result is recorded (UC03).
+    function approveService(uint256 id)
+        external onlyReceiver validId(id) onlyAssignedReceiver(id)
     {
-        DonationRecord storage d = records[id];
+        Donation storage d = donations[id];
+        require(d.status == Status.Created || d.status == Status.InLab, "already tested");
+        require(!d.serviceApproved, "already approved");
+        d.serviceApproved = true;
+        d.updatedAt = block.timestamp;
+        emit ServiceApproved(id, msg.sender, d.feeWei, block.timestamp);
+    }
+
+    // ---------------------------------------------------------- sample movement
+    function sendToLab(uint256 id)
+        external onlyHospital validId(id) onlyOwningHospital(id)
+    {
+        Donation storage d = donations[id];
         require(d.status == Status.Created, "bad state");
-        require(roleOf[lab] == Role.Laboratory, "lab not registered");
-        d.lab = lab;
         d.status = Status.InLab;
         d.updatedAt = block.timestamp;
-        emit SentToLab(id, lab, block.timestamp);
+        emit SentToLab(id, d.lab, block.timestamp);
     }
 
-    /// @notice Step 2. InLab -> Tested.
+    /// Test result can only be recorded after the receiver approved the service.
+    /// qualified=false terminates normal movement here but the completed test
+    /// remains payable (payment dimension is independent).
     function recordTest(uint256 id, bytes32 _resultHash, bool _qualified)
-        external
-        onlyRole(Role.Laboratory)
-        validId(id)
-        onlyAssignedLab(id)
+        external onlyLaboratory validId(id) onlyAssignedLab(id)
     {
-        DonationRecord storage d = records[id];
+        Donation storage d = donations[id];
         require(d.status == Status.InLab, "bad state");
+        require(d.serviceApproved, "service not approved");
         require(_resultHash != bytes32(0), "result hash required");
         d.resultHash = _resultHash;
         d.qualified = _qualified;
         d.status = Status.Tested;
         d.updatedAt = block.timestamp;
-        emit TestRecorded(id, _resultHash, _qualified, block.timestamp);
+        emit TestResultRecorded(id, _resultHash, _qualified, block.timestamp);
     }
 
-    /// @notice Step 3. Tested -> Transferred. Only a qualified unit may move.
-    function transferUnit(uint256 id, address receiver)
-        external
-        onlyRole(Role.Laboratory)
-        validId(id)
-        onlyAssignedLab(id)
+    /// Ship a qualified unit to the receiver bound at creation.
+    /// Unpaid records may still move: payment is not a precondition (BR09, P09).
+    function transferUnit(uint256 id)
+        external onlyLaboratory validId(id) onlyAssignedLab(id)
     {
-        DonationRecord storage d = records[id];
+        Donation storage d = donations[id];
         require(d.status == Status.Tested, "bad state");
         require(d.qualified, "unit not qualified");
-        require(roleOf[receiver] == Role.ReceiverHospital, "receiver not registered");
-        d.receiver = receiver;
         d.status = Status.Transferred;
         d.updatedAt = block.timestamp;
-        emit UnitTransferred(id, receiver, block.timestamp);
+        emit SentToHospital(id, d.receiver, block.timestamp);
     }
 
-    /// @notice Acknowledgement of arrival. Does not move the state machine —
-    ///         arrival and use are two different facts — but it sets
-    ///         receiptConfirmed, which markTransfused requires. So a unit cannot
-    ///         be marked transfused without a recorded arrival, while keeping
-    ///         the five-state design and both timestamps.
+    /// Record physical receipt; does not advance status (receiptConfirmed flag).
     function confirmReceipt(uint256 id)
-        external
-        onlyRole(Role.ReceiverHospital)
-        validId(id)
-        onlyAssignedReceiver(id)
+        external onlyReceiver validId(id) onlyAssignedReceiver(id)
     {
-        DonationRecord storage d = records[id];
+        Donation storage d = donations[id];
         require(d.status == Status.Transferred, "bad state");
         require(!d.receiptConfirmed, "receipt already confirmed");
         d.receiptConfirmed = true;
+        d.updatedAt = block.timestamp;
         emit ReceiptConfirmed(id, msg.sender, block.timestamp);
     }
 
-    /// @notice Step 4. Transferred -> Transfused. Requires a prior confirmReceipt.
     function markTransfused(uint256 id, bytes32 _patientRef)
-        external
-        onlyRole(Role.ReceiverHospital)
-        validId(id)
-        onlyAssignedReceiver(id)
+        external onlyReceiver validId(id) onlyAssignedReceiver(id)
     {
-        DonationRecord storage d = records[id];
+        Donation storage d = donations[id];
         require(d.status == Status.Transferred, "bad state");
         require(d.receiptConfirmed, "receipt not confirmed");
         require(_patientRef != bytes32(0), "patient ref required");
-        d.patientRef = _patientRef;
+        d.patientRef = _patientRef;   // anonymous ref (hash) — never identity text
         d.status = Status.Transfused;
         d.updatedAt = block.timestamp;
-        emit MarkedTransfused(id, _patientRef, block.timestamp);
+        emit Transfused(id, _patientRef, block.timestamp);
     }
 
-    // ------------------------------------------------------------------ reads
+    // ---------------------------------------------------------- payment
+    /**
+     * Settle the testing service fee. Payer = record's receiver, payee = record's
+     * lab, amount = record's feeWei snapshot. Allowed once the test is completed
+     * (regardless of qualified) — including after transfer / receipt / use — and
+     * exactly once. Not gated on status==Tested alone.
+     */
+    function payServiceFee(uint256 id)
+        external payable onlyReceiver validId(id) onlyAssignedReceiver(id)
+    {
+        Donation storage d = donations[id];
+        require(d.serviceApproved, "service not approved");
+        require(d.status >= Status.Tested, "test not completed");
+        require(!d.paid, "fee already paid");
+        require(msg.value == d.feeWei, "wrong amount");
 
+        d.paid = true;                       // effects before interaction
+        d.updatedAt = block.timestamp;
+        emit ServiceFeePaid(id, msg.sender, msg.value);
+
+        (bool ok, ) = d.lab.call{value: msg.value}("");   // direct transfer, no escrow
+        require(ok, "transfer failed");      // revert unsets paid -> retry allowed
+    }
+
+    // ---------------------------------------------------------- views
     function donationExists(uint256 id) external view returns (bool) {
         return id > 0 && id <= donationCount;
     }
 
-    function getDonation(uint256 id)
-        external
-        view
-        validId(id)
-        returns (
-            Status status,
-            address hospital,
-            address lab,
-            address receiver,
-            bytes32 recordHash,
-            bytes32 resultHash,
-            bytes32 patientRef,
-            bool qualified,
-            bool receiptConfirmed,
-            uint256 createdAt,
-            uint256 updatedAt
-        )
-    {
-        DonationRecord storage d = records[id];
-        return (d.status, d.hospital, d.lab, d.receiver, d.recordHash,
-                d.resultHash, d.patientRef, d.qualified, d.receiptConfirmed,
-                d.createdAt, d.updatedAt);
+    /// Full public record (a struct return keeps the ABI a single tuple and
+    /// avoids stack-too-deep on the 14 fields). Public-chain data: the frontend
+    /// must not pretend filtering makes it private.
+    function getDonation(uint256 id) external view validId(id) returns (Donation memory) {
+        return donations[id];
     }
 
-    /// @notice "My records" for the current caller, filtered by their role.
+    /// Record ids visible to msg.sender by ownership (not by role alone).
     function getDonationIdsByRole() external view returns (uint256[] memory) {
         Role r = roleOf[msg.sender];
         uint256 n = donationCount;
         uint256[] memory tmp = new uint256[](n);
         uint256 k = 0;
         for (uint256 i = 1; i <= n; i++) {
-            DonationRecord storage d = records[i];
+            Donation storage d = donations[i];
             bool visible = false;
             if (r == Role.DonationHospital && d.hospital == msg.sender) visible = true;
             else if (r == Role.Laboratory && d.lab == msg.sender) visible = true;
             else if (r == Role.ReceiverHospital && d.receiver == msg.sender) visible = true;
-            else if (r == Role.Payer) visible = true;
             if (visible) tmp[k++] = i;
         }
         uint256[] memory out = new uint256[](k);
         for (uint256 j = 0; j < k; j++) out[j] = tmp[j];
         return out;
     }
-
-    // ----------------------------------------------------------- payment (OPTIONAL)
-    // NOT part of the six core workflow functions. The process runs end to end
-    // without it. Kept in the contract so the optional fee path can be shown or
-    // dropped without touching the state machine.
-
-    /// @notice Optional flat service fee. At most one payment per record.
-    /// @dev    Effects are written before the external call (reentrancy safety).
-    function payServiceFee(uint256 id) external payable validId(id) {
-        require(roleOf[msg.sender] == Role.Payer, "role not allowed");
-        require(msg.value == serviceFee, "wrong amount");
-        require(!feePaid[id], "fee already paid");
-        feePaid[id] = true;
-        emit ServiceFeePaid(id, msg.sender, msg.value);
-        (bool ok, ) = treasury.call{value: msg.value}("");
-        require(ok, "transfer failed");
-    }
 }
-
