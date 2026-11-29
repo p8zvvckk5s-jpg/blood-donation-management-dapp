@@ -58,3 +58,9 @@ Tests use an in-process Ganache chain and temporary local accounts. No real/priv
 | Zhang Chenyu | Web architecture, interactions and validation | 8–10 |
 
 See docs/session8 for the integrated design documents. Sepolia is accepted for the course; an additional cloud deployment is extra credit. Medical identity data, secrets and full clinical reports must not be published. The demo uses fictional data throughout.
+
+## Session 8 presentation
+
+Integrated 10-slide design deck: https://chatgpt.com/codex/pages/page_c2990e8cd660819185405c557c3d79c1
+
+The deck link may require the owner's account. The bilingual per-slide script is public at [docs/session8/presentation-script.md](docs/session8/presentation-script.md). It reflects the independent 40-check result and the remaining frontend/backend work.
